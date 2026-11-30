@@ -204,7 +204,7 @@ def evaluate_profiles(counts, eligible, settings, k, comparisons, score):
     return Candidate(k, status, centers, cost, support, ties, value)
 
 
-def analyze_full_reads(args, model, regions, fasta, bam, dest, stack, label):
+def analyze_full_reads(args, model, loci, fasta, bam, dest, stack, label, save_record):
     from .cluster import select_count, tsv
     from .modbam import decode_calls, eligible_reads, require_modification
     training = args.mode != "apply"
@@ -215,28 +215,26 @@ def analyze_full_reads(args, model, regions, fasta, bam, dest, stack, label):
         selection = tsv(stack, dest, "cluster_selection.tsv",
             "sample region_id k eligible_reads usable_reads distinct_profiles status cluster_support "
             "tied_reads insufficient_overlap_reads normalized_distance_cost adjusted_silhouette recommended")
-    if args.mode != "select":
-        reads = tsv(stack, dest, "assignments.tsv",
-            "sample region_id read_group read_id cpg_anchors calls observed_cpgs cluster reason "
-            + " ".join("distance_"+c+" shared_cpgs_"+c for c in clusters)+" margin")
-        summary = tsv(stack, dest, "regions.tsv",
-            "sample region_id fit_status fetched excluded_flags excluded_mapq excluded_gap eligible usable "
-            + " ".join("assigned_"+c for c in clusters)
-            + " unassigned all_missing too_few_calls insufficient_overlap tie no_model")
+    reads = tsv(stack, dest, "assignments.tsv",
+        "sample region_id read_group read_id cpg_anchors calls observed_cpgs cluster reason "
+        + " ".join("distance_"+c+" shared_cpgs_"+c for c in clusters)+" margin")
+    summary = tsv(stack, dest, "regions.tsv",
+        "sample region_id fit_status fetched excluded_flags excluded_mapq excluded_gap eligible usable "
+        + " ".join("assigned_"+c for c in clusters)
+        + " unassigned all_missing too_few_calls insufficient_overlap tie no_model")
     digests = {}
     total_qc = Counter()
-    for i,r in enumerate(regions):
+    for r, record in loci:
         if r.chrom not in fasta.references or r.chrom not in bam.references:
             raise ValueError(f"{r.region_id}: contig missing from BAM or FASTA.")
         length = fasta.get_reference_length(r.chrom)
         if r.end > length or bam.get_reference_length(r.chrom) != length:
             raise ValueError(f"{r.region_id}: incompatible reference length or boundaries.")
         reference = ReferenceCpGs(fasta,r.chrom)
-        if args.mode != "select" and r.chrom not in digests:
+        if r.chrom not in digests:
             digests[r.chrom] = contig_digest(fasta,r.chrom,length)
         centers = []
         if not training:
-            record = model["regions"][i]
             if length != record["contig_length"] or digests[r.chrom] != record["reference_sha256"]:
                 raise ValueError(f"{r.region_id}: full-read model/reference mismatch.")
             centers = load_profiles(record, minimum)
@@ -253,8 +251,7 @@ def analyze_full_reads(args, model, regions, fasta, bam, dest, stack, label):
                                     qc, settings["modification"])
             profile = tuple(sorted(2*a+v for a,v in calls.items() if v is not None))
             counts[profile] += 1
-            if args.mode != "select":
-                rows.append((read.get_tag("RG") if read.has_tag("RG") else "", read.query_name, profile))
+            rows.append((read.get_tag("RG") if read.has_tag("RG") else "", read.query_name, profile))
         total_qc.update(qc)
         usable = {p:n for p,n in counts.items() if len(p)>=minimum}
         n_usable = sum(usable.values())
@@ -268,15 +265,13 @@ def analyze_full_reads(args, model, regions, fasta, bam, dest, stack, label):
                     lost = n_usable - sum(c.support) - c.ties if c.support else None
                     selection.writerow([label,r.region_id,c.k,qc["reads_eligible"],n_usable,len(usable),c.status,
                         ",".join(map(str,c.support)),c.ties,lost,c.cost,c.score,int(c is selected)])
-            if args.mode == "select":
-                continue
             status = (selected or candidates[0]).status
             centers = selected.medoids if selected else ()
             stored = []
             for center in centers:
                 anchors, calls = unpack(center)
                 stored.append(dict(cpg_anchors=anchors, calls=calls))
-            model["regions"].append(dict(region_id=r.region_id, chrom=r.chrom, start=r.start, end=r.end,
+            save_record(dict(region_id=r.region_id, chrom=r.chrom, start=r.start, end=r.end,
                 contig_length=length, reference_sha256=digests[r.chrom], fit_status=status, medoids=stored))
         else:
             status = record["fit_status"]

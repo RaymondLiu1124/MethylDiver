@@ -1,126 +1,80 @@
 # MethylDiver
 
-**MethylDiver** is designed for long-read methylation analysis, calculating
-methylation level, normalized pattern entropy, and Epiallele distance from
-molecular CpG patterns in modBAM files.
+MethylDiver measures methylation level (β), normalized epiallele entropy (H), and epiallele distance (ED) from CpG patterns observed on individual long reads.
 
-**Version 2.4.1** · **Python 3.10+** · [Documentation](docs/README.md) · [Release notes](CHANGELOG.md)
-
-| Command | Function |
-| --- | --- |
-| `compare` | Compare methylation, entropy, and epiallele distributions between two samples |
-| `single` | Calculate methylation and entropy for one sample |
-| `read` | Preview or export retained Parquet results |
-| `discover` | Rank high-ED genomic windows or BED regions from paired results |
-| `cluster select/fit/apply` | [Learn regional read patterns and assign molecules from another run](docs/source/cluster.md) |
+**Version 3.0.0** · **Python 3.10+** · [Documentation](docs/README.md) · [Release notes](CHANGELOG.md)
 
 ## Installation
 
-Clone the repository:
-
 ```bash
-git clone https://github.com/RaymondLiu1124/MethylDiver.git
+git clone --branch v3.0.0 https://github.com/RaymondLiu1124/MethylDiver.git
 cd MethylDiver
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install '.[genome]'
-methyldiver --help
+methyldiver --version
 ```
 
-To run without activating the environment, see the
-[installation guide](docs/source/installation.md).
-
-## Quick usage
-
-For a runnable real-data example, see the
-[COLO829 promoter tutorial](examples/colo829_promoter/README.md). It includes
-two regional modBAMs, an indexed reference, commands and verified expected outputs.
-
-Inputs are coordinate-sorted, indexed **modBAMs containing 5mC and/or 5hmC calls**
-and the matching reference FASTA with its `.fai` index.
-
-Compare two samples:
+The commands below run from the repository root using the bundled **COLO829BL and COLO829 HOXC13;HOXC13-AS promoter** data. Set this path once. Each output directory must be new.
 
 ```bash
-methyldiver compare \
-  --control /path/to/control.bam \
-  --test /path/to/test.bam \
-  --reference /path/to/reference.fa \
-  --genome \
-  --min-depth 5 \
-  --output MD_results
+data=examples/colo829_promoter/inputs
 ```
 
-Analyze one sample:
+## One sample
+
+**Measure the CpG units.** For each unit, `stats` writes the coordinates, complete-read depth, methylation, entropy, and counts for every epiallele to `units.tsv.gz`. With the default three consecutive CpGs, there are eight patterns, from `000` to `111`. This example requires five complete reads per unit.
 
 ```bash
-methyldiver single \
-  --input /path/to/sample.bam \
-  --reference /path/to/reference.fa \
-  --genome \
-  --output MD_single_results
+methyldiver stats --input "$data/COLO829BL_1.bam" --reference "$data/chr12.fa.gz" \
+  --regions-bed "$data/promoter.bed" --min-depth 5 --output BL_stats
 ```
 
-Both commands use **8 worker processes** by default; override with `--threads INT`.
-Fewer workers are used when there are fewer chunks.
+To find regions where fully unmodified and fully modified triplets coexist, add `--patterns 000,111` to the stats command. This also produces `ranked_patterns.tsv` and `top_regions.bed`. Keep `stats.json` with the unit table for later comparisons.
 
-Each unit contains **3 consecutive CpGs** by default; use `--N` to choose 1–10.
-The default target is **5mC at CpGs**. Use `--modification 5hmC` for 5hmC at CpGs,
-or `--modification 5mC,5hmC` to analyze both separately. Both commands support
-these choices; [modification selection](docs/source/modifications.md)
-explains mixed calls and binary pattern states.
-
-For selected regions, replace `--genome` with
-`--region chr1:1000-2000` or `--regions-bed regions.bed`; `--threads 24`
-works for these modes too. Large BEDs are automatically processed in chunks.
-Coordinates are
-**zero-based, end-exclusive**. The output directory must be new.
-
-Interrupted genome or chunked region run? Repeat the command with `--resume-from`.
-MethylDiver resumes from `<output>.checkpoint` and reports how many chunks it reused.
-See [resuming an analysis](docs/source/compare.md#resuming-an-analysis).
-
-## Output
-
-To find high-ED windows from paired results:
+**Group individual reads.** Fit one model per supplied region. This uses the original BAM to preserve the CpGs observed together on each read.
 
 ```bash
-methyldiver discover --input MD_results --window-size 5000 \
-  --min-units 30 --min-ed 0.5 --output MD_discovery_5kb
+methyldiver cluster fit --input "$data/COLO829BL_1.bam" --reference "$data/chr12.fa.gz" \
+  --regions-bed "$data/promoter.bed" --output BL_clusters
 ```
 
-This ranks median per-unit ED, without significance testing or read-depth
-filtering. See [region discovery](docs/source/discover.md).
+`assignments.tsv` gives each read’s cluster or reason for abstention. `region_ed.tsv` gives the median triplet ED between the two largest supported clusters. `unit_ed.tsv.gz` contains every eligible triplet for that comparison, and `top_units.tsv` lists up to ten per region. The cluster number is selected independently per region. Set `--clusters 2` for a fixed count.
 
-The main result is `three_metrics.tsv` for `compare` or `two_metrics.tsv` for
-`single`, with one row per CpG unit passing the depth filter and having all required metrics. Chunked runs
-also produce `chunks.tsv` and `analysis_summary.json`.
-When both modifications are selected, each gets its own `5mC/` or `5hmC/`
-subfolder, with a top-level `analysis_summary.json` linking the two analyses.
+## Two samples
 
-Only complete read patterns contribute to metrics; patterns containing `.`
-are excluded. **`--min-depth` filters the saved metric TSV** (default 1):
-`single` requires the threshold in its sample, and `compare` requires it in
-**both** samples. This works with `--keep-patterns F`. Add `--keep-patterns T`
-to retain all counts, depths and QC, including below-threshold units, for
-subsequent re-filtering. Existing TSVs are not changed automatically.
-For each target, `1` means that modification and `0` means not that modification;
-`0` does not necessarily mean unmodified cytosine.
+**Find regions with different epiallele compositions.** Create the first sample’s `BL_stats` table using the one-sample command above, then generate the second table and compare them.
 
-## Documentation
+```bash
+methyldiver stats --input "$data/COLO829_1.bam" --reference "$data/chr12.fa.gz" \
+  --regions-bed "$data/promoter.bed" --min-depth 5 --output tumor_stats
 
-The [full documentation](docs/README.md)
-covers all options and defaults, input requirements, metric definitions,
-outputs, filtering, the Python API, and worked examples.
+methyldiver discover --control BL_stats --test tumor_stats \
+  --regions-bed "$data/promoter.bed" --output promoter_discovery
+```
 
-- [Synthetic example and PDF plotting](docs/source/examples.md)
-- [Command reference](docs/source/commands.md)
-- [Call filtering and interpretation](docs/source/methods.md)
+`three_metrics.tsv` gives ED, Δβ, and ΔH for matched units. The deltas are test minus control. `ranked_regions.tsv` ranks qualifying promoters by median unit ED, and `top_regions.bed` contains their intervals. In the bundled example, **191 matched triplets** give a **median ED of 0.624**.
 
-Use `methyldiver compare --help`, `methyldiver single --help`,
-`methyldiver read --help`, or `methyldiver discover --help` for command-specific help.
+**Compare independently fitted read groups.** Use this when each sample may have its own number of clusters. The output `cluster_comparisons.tsv` contains one row per supported cross-sample cluster pair at each region. Two clusters in one sample and three in the other give six comparisons.
+
+```bash
+methyldiver cluster compare --control "$data/COLO829BL_1.bam" --test "$data/COLO829_1.bam" \
+  --reference "$data/chr12.fa.gz" --regions-bed "$data/promoter.bed" --output between_clusters
+```
+
+**Assign new reads to an existing model.** Use `apply` when the goal is to reuse the first sample’s cluster definitions. It takes the model from the one-sample fit.
+
+```bash
+methyldiver cluster apply --input "$data/COLO829_1.bam" --reference "$data/chr12.fa.gz" \
+  --model BL_clusters/model.json --output tumor_on_BL_model
+```
+
+## Using your own data
+
+Supply a coordinate-sorted, indexed modBAM and its matching indexed FASTA. The default modification is 5mC at reference CpGs. Use `--modification 5hmC` for 5hmC. BED coordinates are zero-based and end-exclusive. With whole-genome inputs, omitting the BED runs `stats` genome-wide and uses nonoverlapping 5-kb windows for discovery or clustering. Clustering uses confident CpGs along the aligned read, including flanks. Regional ED uses only complete triplets fully inside the interval.
+
+The original `single`, `compare`, and `read` commands remain available for direct BAM analysis and retained Parquet results. [Command reference](docs/source/commands.md) · [Clustering guide](docs/source/cluster.md) · [COLO829 example and expected results](examples/colo829_promoter/README.md)
 
 ## License
 
-MethylDiver software and documentation are available under the [MIT License](LICENSE).
-Public-source example data retain their original source terms; see [NOTICE](NOTICE).
+The software and documentation use the [MIT License](LICENSE). The bundled public example data retain their [source terms](NOTICE).

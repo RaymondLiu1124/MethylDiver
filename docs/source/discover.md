@@ -1,7 +1,15 @@
 # Find regions with large Epiallele distance
 
-`discover` ranks fixed genomic windows or supplied BED regions using an existing paired
-`three_metrics.tsv`. It does not require rereading the BAMs.
+Compare two reusable stats tables to rank fixed windows or BED regions by the median of the matched units’ epiallele distances.
+
+```bash
+methyldiver discover --control A_stats --test B_stats --min-depth 5 \
+  --regions-bed promoters.bed --output discovery
+```
+
+Each input can be a stats directory or its `units.tsv.gz` with the adjacent `stats.json`. The output includes `three_metrics.tsv` for all matched eligible units in the input tables. Regional ranking uses the fully contained subset within each requested region. The deltas are test minus control. Both extraction cutoffs apply, and `--min-depth` can impose a higher complete-read threshold in both samples.
+
+For direct BAM comparison results from `compare`, use the paired TSV input mode.
 
 ```bash
 methyldiver discover \
@@ -68,7 +76,7 @@ significance test. There are no p-values or FDR values. ED is symmetric and
 does not specify whether methylation increased or decreased. Adjacent CpG
 units overlap and must not be treated as independent biological replicates.
 
-`--min-units` is a count of CpG units, not a read-depth threshold. The compact
+`--min-units` is a count of CpG units, not a read-depth threshold. In `--input` mode, the compact
 TSV lacks complete-read depths, so `discover` applies **no additional depth
 filter**. New source TSVs are already filtered by the analysis `--min-depth`;
 older reporting-only TSVs are not. The source export policy is recorded in

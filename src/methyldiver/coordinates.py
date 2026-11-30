@@ -4,6 +4,7 @@ from collections.abc import Iterable, Iterator
 from numbers import Integral
 
 MAX_UNIT_SIZE = 10
+DEFAULT_WINDOW_SIZE = 5000
 # Bound all samples' dense count vectors in one extraction result.
 MAX_DENSE_COUNT_CELLS = 2_000_000
 

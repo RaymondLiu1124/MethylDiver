@@ -1,6 +1,6 @@
 # MethylDiver documentation
 
-User documentation for **MethylDiver 2.4.1**, a tool for methylation level,
+User documentation for **MethylDiver 3.0.0**, a tool for methylation level,
 pattern entropy, and Epiallele distance from long-read modBAMs.
 
 [Software and quick start](https://github.com/RaymondLiu1124/MethylDiver) ·
@@ -10,6 +10,7 @@ pattern entropy, and Epiallele distance from long-read modBAMs.
 
 | Guide | Contents |
 | --- | --- |
+| [Per-sample stats](source/stats.md) | Reusable unit counts, methylation, entropy, and pattern search |
 | [Installation](source/installation.md) | Dependencies, installation, and running without environment activation |
 | [CpG units and metrics](source/concepts.md) | Complete patterns, methylation, entropy, and Epiallele distance |
 | [Modification selection](source/modifications.md) | 5mCG/5hmCG, mixed calls, pattern states, and separate outputs |

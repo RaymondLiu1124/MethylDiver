@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.0.0 - 2026-11-30
+
+- Add `stats` for one-sample methylation, entropy and complete-pattern counts in a reusable compressed unit table. Optional pattern search ranks regions in which specified epialleles coexist.
+- Extend `discover` to accept two stats tables. Match full CpG-anchor tuples, check reference sequences and modifications, apply complete-depth filtering, and export per-unit effects and regional rankings.
+- Add `cluster compare` for independent sample fits and regional ED across every supported pair of clusters. `fit` and `apply` also report ED between the two largest supported clusters, the complete eligible triplet table and the top ten triplets per region.
+- Integrate the standalone v2 `cluster select` command into automatic `cluster fit`. Existing fitted models remain readable. To reproduce the old fixed regional fit, supply `--regions-bed loci.bed --region-only --clusters 2`.
+
+- `cluster fit` and `cluster compare` default to 5,000-bp genome windows when a BED is omitted. Use `--window-size BP` for a different width or `--regions-bed` for targeted loci. Genome-wide models save the per-window records in `window_models.jsonl.gz` next to `model.json` for streaming fit and apply.
+- `cluster fit` and `cluster compare` now use confident CpGs across each BED-selected read, including aligned flanks, by default. Use `--region-only` for interval-restricted fitting. `cluster apply` inherits the saved model's scope, including for existing models.
+
+- Make automatic per-locus cluster-count selection the default for `cluster fit`. Use `--clusters 2` for the previous fixed count, or `--max-clusters K` to limit the search.
+
+- Add opt-in regional assignment of partial molecules using exact observed calls and optional training-linked flank consensus. Fit and apply save per-read evidence and per-cluster complete and reused support.
+
 ## 2.4.1 - 2026-11-26
 
 - Add `cluster fit` and `cluster apply` to learn methylation patterns per BED locus and assign reads from another sample to the saved medoids. Each read receives a cluster or a reason for abstention.

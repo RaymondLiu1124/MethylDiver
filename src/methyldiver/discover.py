@@ -14,6 +14,7 @@ import statistics
 import tempfile
 
 from . import __version__
+from .coordinates import DEFAULT_WINDOW_SIZE
 
 
 WINDOW_COLUMNS = ["window_id", "chrom", "start", "end", "n_units", "median_ed", "mean_ed",
@@ -53,8 +54,8 @@ def _bed_regions(path, lengths):
     return regions
 
 
-def discover_regions(source, output, *, window_size=5000, min_units=30, min_ed=0.5, top=100,
-                     regions_bed=None, progress=None):
+def discover_regions(source, output, *, window_size=DEFAULT_WINDOW_SIZE, min_units=30, min_ed=0.5, top=100,
+                     regions_bed=None, progress=None, source_metadata=None):
     """Rank fully contained units in fixed windows or nonoverlapping BED regions.
 
     This is effect-size screening, not a significance test. No additional
@@ -77,6 +78,8 @@ def discover_regions(source, output, *, window_size=5000, min_units=30, min_ed=0
     # the original MethylDiver summary is available beside the input table.
     summary_path = source.parent / "analysis_summary.json"
     source_summary = json.loads(summary_path.read_text()) if summary_path.is_file() else {}
+    if source_metadata is not None:
+        source_summary = source_metadata
     lengths = {r["chrom"]: r["length"] for r in source_summary.get("contigs", [])}
     summary_hash = hashlib.sha256(summary_path.read_bytes()).hexdigest() if summary_path.is_file() else None
     bed_path = Path(regions_bed).resolve() if regions_bed is not None else None

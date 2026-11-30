@@ -1,5 +1,6 @@
 from collections import Counter
 import csv
+import gzip
 import json
 from pathlib import Path
 import subprocess
@@ -38,8 +39,10 @@ class TestCluster(unittest.TestCase):
         pysam.index(str(path))
         return path
 
-    def cli(self, mode, out, bam=None, model=None, ref=None, ok=True, options=()):
-        args = ["--model", model] if mode == "apply" else ["--regions-bed", self.bed]
+    def cli(self, mode, out, bam=None, model=None, ref=None, ok=True, options=(), use_bed=True):
+        args = ["--regions-bed", self.bed] if use_bed else []
+        if mode == "apply":
+            args = ["--model", model]
         result = subprocess.run([sys.executable, "-m", "methyldiver", "cluster", mode,
             "--input", bam or self.bam, "--reference", ref or self.ref, "--sample-label", "test",
             "--output", self.root/out, *args, *options], capture_output=True, text=True)
@@ -51,6 +54,49 @@ class TestCluster(unittest.TestCase):
     def table(self, output, name):
         with (self.root/output/name).open() as handle:
             return list(csv.DictReader(handle, delimiter="\t"))
+
+    def test_genome_windows_match_bed_and_apply_saved_grid(self):
+        # All six molecules straddle the first boundary. The other contig has no reads.
+        seq = "A"*4995 + SEQUENCE + "A"*5000
+        ref = self.root/"windows.fa"
+        ref.write_text(">chrToy\n"+seq+"\n>chrEmpty\nAAAA\n>fastaOnly\nAAA\n")
+        pysam.faidx(str(ref))
+        header = {"HD": HEADER["HD"], "SQ": [{"SN":"chrToy", "LN":len(seq)}, {"SN":"chrEmpty", "LN":4}]}
+        bam = self.root/"windows.bam"
+        with pysam.AlignmentFile(str(bam), "wb", header=header) as handle:
+            for i in range(6):
+                handle.write(make_read(str(i), "000" if i<3 else "111", start=4995, header=header))
+        pysam.index(str(bam))
+        self.bed.write_text("chrToy\t0\t5000\nchrToy\t5000\t10000\nchrToy\t10000\t10009\nchrEmpty\t0\t4\n")
+        self.cli("fit", "provided", bam=bam, ref=ref)
+        self.cli("fit", "tiled", bam=bam, ref=ref, use_bed=False)
+        model = self.root/"tiled/model.json"
+        self.cli("apply", "replay", bam=bam, ref=ref, model=model)
+        self.cli("fit", "scores", bam=bam, ref=ref, use_bed=False)
+        for file in ("regions.tsv", "assignments.tsv", "cluster_selection.tsv"):
+            stage = "scores" if file == "cluster_selection.tsv" else "replay"
+            self.assertEqual(self.table("tiled", file), self.table("provided", file))
+            self.assertEqual(self.table("tiled", file), self.table(stage, file))
+        metadata = json.loads(model.read_text())
+        self.assertEqual(metadata["window_size"], 5000)
+        records = model.with_name(metadata["regions_file"])
+        with gzip.open(records, "rt") as handle:
+            rows = [json.loads(line) for line in handle]
+        self.assertEqual(rows, json.loads((self.root/"provided/model.json").read_text())["regions"])
+        self.assertEqual([r["fit_status"] for r in rows], ["fitted","fitted","no_coverage","no_coverage"])
+        with gzip.open(records, "wt") as handle:
+            handle.write(json.dumps(rows[0]) + "\n")
+        self.cli("apply", "incomplete", bam=bam, ref=ref, model=model, ok=False)
+
+    def test_custom_window_size_and_region_only_apply(self):
+        options = ["--region-only", "--window-size", "12"]
+        self.cli("fit", "custom", options=options, use_bed=False)
+        self.cli("apply", "replay", model=self.root/"custom/model.json")
+        rows = self.table("replay", "regions.tsv")
+        self.assertEqual([r["region_id"] for r in rows], ["chrToy:0-12","chrToy:12-14"])
+        self.assertEqual(self.table("custom", "assignments.tsv"), self.table("replay", "assignments.tsv"))
+        self.cli("fit", "conflict", options=options, ok=False)
+        self.cli("fit", "zero", options=["--window-size", "0"], use_bed=False, ok=False)
 
     def test_weighted_objective_and_statuses(self):
         counts = Counter({"000":1,"001":1,"011":1,"110":10,"111":10})
@@ -64,7 +110,7 @@ class TestCluster(unittest.TestCase):
         self.assertEqual(assign("00.1", ["0011","1100"]), ("unassigned","partial",None,None,None))
 
     def test_fit_apply_counts_freezing_and_reference(self):
-        self.cli("fit", "fit")
+        self.cli("fit", "fit", options=["--region-only"])
         model_file = self.root/"fit/model.json"
         model = json.loads(model_file.read_text())
         locus = model["regions"][0]
@@ -85,7 +131,7 @@ class TestCluster(unittest.TestCase):
         for i,r in enumerate(self.reads):
             r.set_tag("HP", 1+i%2)
         shuffled = self.save_bam("shuffled", reversed(self.reads))
-        self.cli("fit", "shuffled_fit", bam=shuffled)
+        self.cli("fit", "shuffled_fit", bam=shuffled, options=["--region-only"])
         for name in ("model.json","assignments.tsv","patterns.tsv","regions.tsv"):
             self.assertEqual((self.root/"fit"/name).read_bytes(), (self.root/"shuffled_fit"/name).read_bytes())
         heldout = self.save_bam("heldout", [make_read(str(i), "100") for i in range(7)])
@@ -116,7 +162,7 @@ class TestCluster(unittest.TestCase):
             for read in reads:
                 out.write(read)
         pysam.index(str(bam))
-        self.cli("fit","four",bam=bam,ref=ref)
+        self.cli("fit","four",bam=bam,ref=ref,options=["--region-only"])
         record, = json.loads((self.root/"four/model.json").read_text())["regions"]
         self.assertEqual(record["cpg_anchors"], [2,6,10,14])
         self.assertEqual(record["medoids"], ["0011","1100"])
@@ -126,7 +172,7 @@ class TestCluster(unittest.TestCase):
 
     def test_uncovered_fit_retains_the_locus_on_apply(self):
         empty = self.save_bam("empty", [])
-        self.cli("fit", "empty_fit", bam=empty)
+        self.cli("fit", "empty_fit", bam=empty, options=["--region-only"])
         model = self.root/"empty_fit/model.json"
         self.assertEqual(json.loads(model.read_text())["regions"][0]["fit_status"], "no_coverage")
         self.cli("apply", "untrained", model=model)
@@ -136,7 +182,7 @@ class TestCluster(unittest.TestCase):
 
     def test_boundary_excludes_half_dyad(self):
         self.bed.write_text("chrToy\t2\t11\tshort\n")
-        self.cli("fit","short")
+        self.cli("fit","short",options=["--region-only"])
         record = json.loads((self.root/"short/model.json").read_text())["regions"][0]
         self.assertEqual(record["cpg_anchors"], [2,6])
         self.assertEqual(record["fit_status"], "fewer_than_three_cpgs")
@@ -145,19 +191,19 @@ class TestCluster(unittest.TestCase):
         reads = [make_read(f"{pattern}-{i}", pattern) for pattern in ("000", "011", "101")
                  for i in range(3)]
         bam = self.save_bam("three", reads)
-        options = ["--max-clusters", "4"]
-        self.cli("select", "scores", bam=bam, options=options)
-        self.assertEqual([p.name for p in (self.root/"scores").iterdir()], ["cluster_selection.tsv"])
+        options = ["--region-only", "--max-clusters", "4"]
+        self.cli("fit", "scores", bam=bam, options=options)
+        self.assertTrue((self.root/"scores/cluster_selection.tsv").is_file())
         candidates = self.table("scores", "cluster_selection.tsv")
         self.assertEqual([c["k"] for c in candidates if c["recommended"] == "1"], ["3"])
         self.assertEqual(candidates[2]["adjusted_silhouette"], "1.0")
         self.assertEqual(candidates[3]["status"], "insufficient_distinct_patterns")
-        self.cli("fit", "auto", bam=bam, options=["--clusters", "auto", *options])
+        self.cli("fit", "auto", bam=bam, options=options)
         self.assertEqual(candidates, self.table("auto", "cluster_selection.tsv"))
         model_path = self.root/"auto/model.json"
         model = json.loads(model_path.read_text())
         self.assertEqual(model["regions"][0]["medoids"], ["000", "011", "101"])
-        self.cli("fit", "fixed", bam=bam, options=["--clusters", "3"])
+        self.cli("fit", "fixed", bam=bam, options=["--region-only", "--clusters", "3"])
         self.assertEqual(json.loads((self.root/"fixed/model.json").read_text())["regions"], model["regions"])
         changed = self.save_bam("changed", [make_read("z", "101"), make_read("t", "001"),
                                             make_read("p", ml=[255, 127, 0])])
@@ -177,7 +223,7 @@ class TestCluster(unittest.TestCase):
         self.assertEqual(select_count([baseline, evaluate(counts, 6, 3, SETTINGS, 2)]).k, 1)
         self.assertEqual(assign("100", ["111"]), ("C1", "", 2/3, None))
         self.assertIsNone(select_count([evaluate(Counter(), 0, 3, SETTINGS, 1)]))
-        for args in (["--clusters", "0"], ["--clusters", "two"], ["--max-clusters", "4"],
+        for args in (["--clusters", "0"], ["--clusters", "two"], ["--clusters", "2", "--max-clusters", "4"],
                      ["--clusters", "auto", "--max-clusters", "0"]):
             self.cli("fit", "invalid", options=args, ok=False)
 
@@ -194,7 +240,7 @@ class TestCluster(unittest.TestCase):
         self.assertAlmostEqual(result.score, (3*(1-1/9) + .5)/5)
 
     def test_schema_one_application(self):
-        self.cli("fit", "fit")
+        self.cli("fit", "fit", options=["--region-only", "--clusters", "2"])
         model = json.loads((self.root/"fit/model.json").read_text())
         model.update(schema="methyldiver.cluster/1", algorithm="weighted_pam_two_normalized_hamming")
         del model["clusters"], model["max_clusters"]
@@ -211,9 +257,17 @@ class TestCluster(unittest.TestCase):
                             mm="C+m?,0,0;", ml=[0,255])
         outside = make_read("outside", sequence=SEQUENCE[:4], mm="C+m?,0;", ml=[255])
         bam = self.save_bam("flanks", [*training, skipped, outside])
-        self.cli("fit","regional",bam=bam)
+        self.cli("fit","regional",bam=bam,options=["--region-only"])
         self.assertEqual(self.table("regional","regions.tsv")[0]["fit_status"], "fewer_than_three_cpgs")
-        opts = ["--full-read","--min-shared-cpgs","2"]
+        self.cli("fit", "default_scope", bam=bam)
+        default_model = json.loads((self.root/"default_scope/model.json").read_text())
+        self.assertEqual(default_model["min_shared_cpgs"], 3)
+        self.assertEqual(default_model["selection_method"], "shared_cpg_silhouette_abstentions_zero")
+        self.assertEqual([m["calls"] for m in default_model["regions"][0]["medoids"]], ["000", "101"])
+        self.cli("fit", "explicit_scope", bam=bam, options=["--full-read"])
+        for file in (self.root/"default_scope").iterdir():
+            self.assertEqual(file.read_bytes(), (self.root/"explicit_scope"/file.name).read_bytes())
+        opts = ["--min-shared-cpgs","2"]
         self.cli("fit","full",bam=bam,options=opts)
         record = json.loads((self.root/"full/model.json").read_text())["regions"][0]
         self.assertEqual(record["medoids"], [dict(cpg_anchors=[2,6,10],calls=p) for p in ("000","101")])
@@ -233,7 +287,7 @@ class TestCluster(unittest.TestCase):
                          ["2,10","11","C2","2"])
         self.assertEqual(by_id["low"]["reason"],"too_few_calls")
         self.assertEqual(by_id["low"]["distance_C2"],"")
-        self.cli("select","full_scores",bam=bam,options=opts+["--max-clusters","3"])
+        self.cli("fit","full_scores",bam=bam,options=opts+["--max-clusters","3"])
         self.cli("fit","full_auto",bam=bam,options=opts+["--clusters","auto","--max-clusters","3"])
         self.assertEqual(self.table("full_auto","cluster_selection.tsv"),self.table("full_scores","cluster_selection.tsv"))
         self.assertEqual([c["k"] for c in self.table("full_scores","cluster_selection.tsv") if c["recommended"]=="1"],["2"])
@@ -254,7 +308,7 @@ class TestCluster(unittest.TestCase):
         self.assertEqual(choose_medoids({a:3,c:3},2,data),((),None))
         self.assertEqual(data.assignment(b,[a,b])[0],1)
         self.cli("fit","zero_shared",options=["--full-read","--min-shared-cpgs","0"],ok=False)
-        self.cli("fit","wrong_scope",options=["--min-shared-cpgs","5"],ok=False)
+        self.cli("fit","wrong_scope",options=["--region-only","--min-shared-cpgs","5"],ok=False)
 
     def test_full_read_heldout_span_and_novel_sites(self):
         self.bed.write_text("chrToy\t6\t7\tgate\n")

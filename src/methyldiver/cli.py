@@ -12,6 +12,7 @@ import tempfile
 import time
 
 from . import __version__
+from .coordinates import DEFAULT_WINDOW_SIZE
 
 
 class _HelpFormatter(argparse.RawDescriptionHelpFormatter):
@@ -181,12 +182,15 @@ def _reader_arguments(reader):
 
 def _discovery_arguments(command):
     files = command.add_argument_group("Input/output options")
-    files.add_argument("--input", required=True, type=Path, metavar="PATH",
-                       help="Paired three_metrics.tsv or its result directory; grouped by chromosome and sorted by start.")
+    source = files.add_mutually_exclusive_group(required=True)
+    source.add_argument("--input", type=Path, metavar="PATH", help="Existing paired three_metrics.tsv or result directory.")
+    source.add_argument("--control", type=Path, metavar="STATS", help="Control stats directory or units.tsv.gz.")
+    files.add_argument("--test", type=Path, metavar="STATS", help="Test stats directory or units.tsv.gz, with --control.")
+    files.add_argument("--min-depth", type=int, metavar="INT", help="Minimum complete depth in each stats table [1].")
     files.add_argument("--output", required=True, type=Path, metavar="DIR", help="New discovery output directory (required).")
     settings = command.add_argument_group("Region ranking options")
     definition = settings.add_mutually_exclusive_group()
-    definition.add_argument("--window-size", type=int, default=5000, metavar="INT", help="Nonoverlapping genomic window size in bp; only fully contained CpG units are used [%(default)s].")
+    definition.add_argument("--window-size", type=int, default=DEFAULT_WINDOW_SIZE, metavar="INT", help="Nonoverlapping genomic window size in bp; only fully contained CpG units are used [%(default)s].")
     definition.add_argument("--regions-bed", type=Path, metavar="BED", help="Rank nonoverlapping BED3/4 regions instead of fixed windows; only fully contained units are used [none].")
     settings.add_argument("--min-units", type=int, default=30, metavar="INT", help="Minimum saved CpG units per candidate window; not read depth [%(default)s].")
     settings.add_argument("--min-ed", type=float, default=0.5, metavar="FLOAT", help="Minimum median Epiallele distance, inclusive, 0-1 [%(default)s].")
@@ -277,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=f"methyldiver {__version__}")
     subcommands = parser.add_subparsers(dest="command", required=True, title="Commands", prog=parser.prog)
     common_note = "Defaults are shown in brackets. BOOL accepts True/False or T/F.\nOnly complete read patterns contribute to metric estimates."
+    from .stats import add_stats_command, run_stats
+    add_stats_command(subcommands)
     compare = subcommands.add_parser("compare", allow_abbrev=False,
         usage="%(prog)s [options] --control BAM --test BAM --reference FASTA --output DIR",
         description="Compare methylation level, entropy, and Epiallele distance between two samples.",
@@ -294,10 +300,10 @@ def main(argv: list[str] | None = None) -> int:
         epilog="Defaults are shown in brackets. Parquet input requires the [genome] extra.")
     _reader_arguments(reader)
     discover = subcommands.add_parser("discover", allow_abbrev=False,
-        usage="%(prog)s --input PATH --output DIR [options]",
+        usage="%(prog)s (--control STATS --test STATS | --input PATH) --output DIR [options]",
         description="Find high-ED genomic windows or BED regions from paired CpG-unit results.",
         help="Rank genomic windows or BED regions by median Epiallele distance.",
-        epilog="Descriptive effect-size ranking, not a significance test. No additional read-depth filter is applied.\nDefaults are shown in brackets.")
+        epilog="Descriptive effect-size ranking, not a significance test. Depth can be filtered when comparing stats tables.\nDefaults are shown in brackets.")
     _discovery_arguments(discover)
     from .cluster import add_cluster_command, run_cluster
     add_cluster_command(subcommands)
@@ -310,6 +316,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     args = parser.parse_args(argv)
     try:
+        if args.command == "stats":
+            run_stats(args)
+            return 0
         if args.command == "cluster":
             run_cluster(args)
             return 0
@@ -317,15 +326,26 @@ def main(argv: list[str] | None = None) -> int:
             from .discover import discover_regions
             from .progress import LiveProgress, duration
             started = time.monotonic()
-            with LiveProgress() as reporter:
-                summary = discover_regions(args.input, args.output, window_size=args.window_size,
-                    min_units=args.min_units, min_ed=args.min_ed, top=args.top, regions_bed=args.regions_bed,
-                    progress=lambda done, total, rows: reporter.stage("scan TSV", done, total))
+            if args.control is not None:
+                if args.test is None:
+                    raise ValueError("--control requires --test.")
+                from .stats_discovery import discover_stats
+                args.min_depth = 1 if args.min_depth is None else args.min_depth
+                summary = discover_stats(args)
+            else:
+                if args.test is not None or args.min_depth is not None:
+                    raise ValueError("--test and --min-depth require stats input with --control.")
+                with LiveProgress() as reporter:
+                    summary = discover_regions(args.input, args.output, window_size=args.window_size,
+                        min_units=args.min_units, min_ed=args.min_ed, top=args.top, regions_bed=args.regions_bed,
+                        progress=lambda done, total, rows: reporter.stage("scan TSV", done, total))
             print(f"methyldiver: discovery complete | elapsed {duration(time.monotonic() - started)}")
             print(f"  Regions evaluated: {summary['windows_evaluated']:,} | passing filters: {summary['windows_passing_filters']:,}")
             print(f"  Ranked regions: {summary['n_ranked_regions']:,}")
-            print("  Ranking: median ED | additional read-depth filter: none | descriptive, not a significance test")
+            print("  Ranking: median ED | descriptive regional differences")
             print(f"  Output: {args.output.resolve()}")
+            if args.control is not None:
+                print(f"  Matched units: {summary['matched_units']:,} | three_metrics.tsv")
             print("  Files: ranked_regions.tsv, top_regions.bed, window_statistics.tsv, discovery_summary.json")
             return 0
         if args.command == "read":
