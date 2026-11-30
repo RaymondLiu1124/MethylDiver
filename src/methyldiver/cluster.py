@@ -29,6 +29,7 @@ STATUSES = {"fitted", "no_coverage", "fewer_than_three_cpgs", "insufficient_comp
             "one_distinct_pattern", "insufficient_distinct_patterns", "insufficient_cluster_support"}
 REASONS = ("all_missing", "partial", "no_model", "tie")
 WINDOW_RECORDS = "window_models.jsonl.gz"
+DEFAULT_CLUSTERS = "2"
 
 
 def add_cluster_command(commands):
@@ -64,10 +65,10 @@ def add_cluster_command(commands):
         parser.add_argument("--min-shared-cpgs", type=int, metavar="N",
                             help="Minimum jointly confident reference CpGs per full-read comparison [3].")
         partial_reuse.add_options(parser)
-        parser.add_argument("--clusters", default="auto", metavar="K|auto",
-                                help="Positive cluster count or auto for per-locus selection [%(default)s].")
+        parser.add_argument("--clusters", default=DEFAULT_CLUSTERS, metavar="K|auto",
+                            help="Cluster count [%(default)s]. Use auto to test multiple counts per locus. This can take substantially longer.")
         parser.add_argument("--max-clusters", type=int, metavar="K",
-                            help="Largest candidate for selection, including the one-cluster baseline [6].")
+                            help="Largest count tested with --clusters auto [6].")
         loci = parser.add_mutually_exclusive_group()
         loci.add_argument("--regions-bed", type=Path, help="Analyze only the supplied nonoverlapping BED3/BED4 loci.")
         loci.add_argument("--window-size", type=int, default=DEFAULT_WINDOW_SIZE, metavar="BP",
@@ -512,12 +513,12 @@ def run_cluster(args):
 def run_model(args, *, canonical_contig_order=False):
     fitting = args.mode == "fit"
     if fitting:
-        requested = getattr(args, "clusters", "auto")
+        requested = getattr(args, "clusters", DEFAULT_CLUSTERS)
         if requested == "auto":
             limit = 6 if args.max_clusters is None else args.max_clusters
         else:
             if args.max_clusters is not None:
-                raise ValueError("--max-clusters is for automatic cluster-count selection.")
+                raise ValueError("--max-clusters requires --clusters auto.")
             if not requested.isascii() or not requested.isdecimal():
                 raise ValueError("--clusters requires a positive integer or auto.")
             requested = limit = int(requested)

@@ -72,12 +72,14 @@ class TestCluster(unittest.TestCase):
         self.cli("fit", "tiled", bam=bam, ref=ref, use_bed=False)
         model = self.root/"tiled/model.json"
         self.cli("apply", "replay", bam=bam, ref=ref, model=model)
-        self.cli("fit", "scores", bam=bam, ref=ref, use_bed=False)
-        for file in ("regions.tsv", "assignments.tsv", "cluster_selection.tsv"):
-            stage = "scores" if file == "cluster_selection.tsv" else "replay"
+        self.cli("fit", "fixed", bam=bam, ref=ref, use_bed=False, options=["--clusters", "2"])
+        for file in ("regions.tsv", "assignments.tsv"):
+            self.assertEqual(self.table("tiled", file), self.table("fixed", file))
             self.assertEqual(self.table("tiled", file), self.table("provided", file))
-            self.assertEqual(self.table("tiled", file), self.table(stage, file))
+            self.assertEqual(self.table("tiled", file), self.table("replay", file))
         metadata = json.loads(model.read_text())
+        self.assertEqual(metadata["clusters"], 2)
+        self.assertFalse((model.parent/"cluster_selection.tsv").exists())
         self.assertEqual(metadata["window_size"], 5000)
         records = model.with_name(metadata["regions_file"])
         with gzip.open(records, "rt") as handle:
@@ -191,7 +193,7 @@ class TestCluster(unittest.TestCase):
         reads = [make_read(f"{pattern}-{i}", pattern) for pattern in ("000", "011", "101")
                  for i in range(3)]
         bam = self.save_bam("three", reads)
-        options = ["--region-only", "--max-clusters", "4"]
+        options = ["--region-only", "--clusters", "auto", "--max-clusters", "4"]
         self.cli("fit", "scores", bam=bam, options=options)
         self.assertTrue((self.root/"scores/cluster_selection.tsv").is_file())
         candidates = self.table("scores", "cluster_selection.tsv")
@@ -224,7 +226,7 @@ class TestCluster(unittest.TestCase):
         self.assertEqual(assign("100", ["111"]), ("C1", "", 2/3, None))
         self.assertIsNone(select_count([evaluate(Counter(), 0, 3, SETTINGS, 1)]))
         for args in (["--clusters", "0"], ["--clusters", "two"], ["--clusters", "2", "--max-clusters", "4"],
-                     ["--clusters", "auto", "--max-clusters", "0"]):
+                     ["--max-clusters", "3"], ["--clusters", "auto", "--max-clusters", "0"]):
             self.cli("fit", "invalid", options=args, ok=False)
 
     def test_silhouette_weighting_ties_and_singletons(self):
@@ -262,7 +264,8 @@ class TestCluster(unittest.TestCase):
         self.cli("fit", "default_scope", bam=bam)
         default_model = json.loads((self.root/"default_scope/model.json").read_text())
         self.assertEqual(default_model["min_shared_cpgs"], 3)
-        self.assertEqual(default_model["selection_method"], "shared_cpg_silhouette_abstentions_zero")
+        self.assertEqual(default_model["clusters"], 2)
+        self.assertNotIn("selection_method", default_model)
         self.assertEqual([m["calls"] for m in default_model["regions"][0]["medoids"]], ["000", "101"])
         self.cli("fit", "explicit_scope", bam=bam, options=["--full-read"])
         for file in (self.root/"default_scope").iterdir():
@@ -287,10 +290,10 @@ class TestCluster(unittest.TestCase):
                          ["2,10","11","C2","2"])
         self.assertEqual(by_id["low"]["reason"],"too_few_calls")
         self.assertEqual(by_id["low"]["distance_C2"],"")
-        self.cli("fit","full_scores",bam=bam,options=opts+["--max-clusters","3"])
         self.cli("fit","full_auto",bam=bam,options=opts+["--clusters","auto","--max-clusters","3"])
-        self.assertEqual(self.table("full_auto","cluster_selection.tsv"),self.table("full_scores","cluster_selection.tsv"))
-        self.assertEqual([c["k"] for c in self.table("full_scores","cluster_selection.tsv") if c["recommended"]=="1"],["2"])
+        auto_model = json.loads((self.root/"full_auto/model.json").read_text())
+        self.assertEqual(auto_model["selection_method"], "shared_cpg_silhouette_abstentions_zero")
+        self.assertEqual([c["k"] for c in self.table("full_auto","cluster_selection.tsv") if c["recommended"]=="1"],["2"])
         ref = self.root/"changed_flank.fa"
         ref.write_text(">chrToy\nT"+SEQUENCE[1:]+"\n")
         pysam.faidx(str(ref))

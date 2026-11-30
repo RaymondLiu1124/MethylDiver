@@ -2,12 +2,12 @@
 
 MethylDiver measures methylation level (β), normalized epiallele entropy (H), and epiallele distance (ED) from CpG patterns observed on individual long reads.
 
-**Version 3.0.0** · **Python 3.10+** · [Documentation](docs/README.md) · [Release notes](CHANGELOG.md)
+**Version 3.0.1** · **Python 3.10+** · [Documentation](docs/README.md) · [Release notes](CHANGELOG.md)
 
 ## Installation
 
 ```bash
-git clone --branch v3.0.0 https://github.com/RaymondLiu1124/MethylDiver.git
+git clone --branch v3.0.1 https://github.com/RaymondLiu1124/MethylDiver.git
 cd MethylDiver
 python3 -m venv .venv
 source .venv/bin/activate
@@ -39,7 +39,7 @@ methyldiver cluster fit --input "$data/COLO829BL_1.bam" --reference "$data/chr12
   --regions-bed "$data/promoter.bed" --output BL_clusters
 ```
 
-`assignments.tsv` gives each read’s cluster or reason for abstention. `region_ed.tsv` gives the median triplet ED between the two largest supported clusters. `unit_ed.tsv.gz` contains every eligible triplet for that comparison, and `top_units.tsv` lists up to ten per region. The cluster number is selected independently per region. Set `--clusters 2` for a fixed count.
+`assignments.tsv` gives each read’s cluster or reason for abstention. `region_ed.tsv` gives the median triplet ED between the two largest supported clusters. `unit_ed.tsv.gz` contains every eligible triplet for that comparison, and `top_units.tsv` lists up to ten per region. MethylDiver fits two clusters per region by default. Use `--clusters auto` to test one through six clusters at each region. Testing multiple counts can take substantially longer on genome-wide data.
 
 ## Two samples
 
@@ -55,7 +55,7 @@ methyldiver discover --control BL_stats --test tumor_stats \
 
 `three_metrics.tsv` gives ED, Δβ, and ΔH for matched units. The deltas are test minus control. `ranked_regions.tsv` ranks qualifying promoters by median unit ED, and `top_regions.bed` contains their intervals. In the bundled example, **191 matched triplets** give a **median ED of 0.624**.
 
-**Compare independently fitted read groups.** Use this when each sample may have its own number of clusters. The output `cluster_comparisons.tsv` contains one row per supported cross-sample cluster pair at each region. Two clusters in one sample and three in the other give six comparisons.
+**Compare independently fitted read groups.** By default, each sample is fitted with two clusters. Add `--clusters auto` if the number of groups may differ between samples. The output `cluster_comparisons.tsv` contains one row per supported cross-sample cluster pair at each region. Two supported clusters in each sample give four comparisons.
 
 ```bash
 methyldiver cluster compare --control "$data/COLO829BL_1.bam" --test "$data/COLO829_1.bam" \

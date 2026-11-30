@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "methyldiver"
-version = "3.0.0"
+version = "3.0.1"
 description = "Complete-read methylation level, pattern entropy, and epiallele distance"
 readme = "README.md"
 license = "MIT"

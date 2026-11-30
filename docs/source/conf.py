@@ -1,5 +1,5 @@
 project = "MethylDiver"
-release = "3.0.0"
+release = "3.0.1"
 version = "3.0"
 extensions = ["myst_parser"]
 source_suffix = {".rst": "restructuredtext", ".md": "markdown"}
@@ -7,5 +7,5 @@ master_doc = "index"
 exclude_patterns = []
 myst_heading_anchors = 3
 html_theme = "sphinx_rtd_theme"
-html_title = "MethylDiver 3.0.0 documentation"
+html_title = "MethylDiver 3.0.1 documentation"
 html_show_sourcelink = False

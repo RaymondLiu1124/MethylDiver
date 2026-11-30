@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.1 - 2026-11-30
+
+- `cluster fit` and `cluster compare` now fit two clusters per region by default. Use `--clusters auto` to select the count independently per locus and sample. Automatic selection tests multiple counts and can take substantially longer on genome-wide data.
+- To limit the search, pass both `--clusters auto` and `--max-clusters K`. `cluster apply` uses the count recorded in the saved model, including models fitted with v3.0.0.
+
 ## 3.0.0 - 2026-11-30
 
 - Add `stats` for one-sample methylation, entropy and complete-pattern counts in a reusable compressed unit table. Optional pattern search ranks regions in which specified epialleles coexist.

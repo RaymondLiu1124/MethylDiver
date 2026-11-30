@@ -1,12 +1,12 @@
 # Command reference
 
-Help from MethylDiver **3.0.0**. Defaults appear in brackets.
+Help from MethylDiver **3.0.1**. Defaults appear in brackets.
 
 ## methyldiver
 
 ```text
 Program: methyldiver (Methylation and epiallele diversity from long reads)
-Version: 3.0.0
+Version: 3.0.1
 
 Usage: methyldiver <command> [options]
 
@@ -159,9 +159,9 @@ General options:
                                     [0.8].
   --flank-min-sites FLANK_MIN_SITES
                                     Minimum unanimous informative sites per cluster pair [2].
-  --clusters K|auto                 Positive cluster count or auto for per-locus selection [auto].
-  --max-clusters K                  Largest candidate for selection, including the one-cluster
-                                    baseline [6].
+  --clusters K|auto                 Cluster count [2]. Use auto to test multiple counts per locus.
+                                    This can take substantially longer.
+  --max-clusters K                  Largest count tested with --clusters auto [6].
   --regions-bed REGIONS_BED         Analyze only the supplied nonoverlapping BED3/BED4 loci.
   --window-size BP                  Genome-wide window size when no BED is supplied [5000 bp].
   --modification {5mC,5hmC}         Selected CpG modification [5mC].
@@ -246,9 +246,9 @@ General options:
                                     [0.8].
   --flank-min-sites FLANK_MIN_SITES
                                     Minimum unanimous informative sites per cluster pair [2].
-  --clusters K|auto                 Positive cluster count or auto for per-locus selection [auto].
-  --max-clusters K                  Largest candidate for selection, including the one-cluster
-                                    baseline [6].
+  --clusters K|auto                 Cluster count [2]. Use auto to test multiple counts per locus.
+                                    This can take substantially longer.
+  --max-clusters K                  Largest count tested with --clusters auto [6].
   --regions-bed REGIONS_BED         Analyze only the supplied nonoverlapping BED3/BED4 loci.
   --window-size BP                  Genome-wide window size when no BED is supplied [5000 bp].
   --modification {5mC,5hmC}         Selected CpG modification [5mC].

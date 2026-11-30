@@ -60,8 +60,7 @@ then minimizes their summed nearest distances. Each distance uses its own
 pair of reads' shared sites. A read needs a defined distance to every medoid
 and a unique nearest medoid to receive a cluster assignment.
 
-Use the default `cluster fit`
-to compare cluster counts. For the adjusted silhouette, each group mean uses
+Use `cluster fit --clusters auto` to compare cluster counts. For the adjusted silhouette, each group mean uses
 the available pairwise distances. Reads with an undefined group mean, singleton
 groups and abstentions contribute zero to the average over all usable reads.
 
@@ -77,12 +76,15 @@ and the sum of normalized distances among comparable reads.
 
 ## Choosing a cluster count
 
-By default, fit selects a cluster count independently at each locus and saves the
-candidate scores in `cluster_selection.tsv`. To reduce fitting time, limit the search
-with `--max-clusters` or request a single count. For a known design, set a positive integer
-with `cluster fit --clusters 3`. The automatic candidate scores and recommendations
-are saved alongside the model and read assignments. In v3, automatic fitting
-includes the former `cluster select` step.
+Both `cluster fit` and `cluster compare` fit **two clusters per region by default**.
+Use `--clusters K` to request another fixed count. A region needs sufficient
+read support for the requested number of clusters to produce a fitted model.
+
+Use `--clusters auto` to select the count separately at each locus. Automatic
+selection fits and scores several candidate counts and can take substantially
+longer, especially across a whole genome. To narrow the search, use, for example,
+`--clusters auto --max-clusters 3`. Candidate scores and recommendations are
+saved in `cluster_selection.tsv`. Applying a saved model reuses its cluster count.
 
 The search considers 1 through `--max-clusters` (default 6) on the same training
 molecules at each locus. Candidates must pass the depth, distinct-pattern and
@@ -127,8 +129,7 @@ methyldiver cluster compare --control A.bam --test B.bam --reference genome.fa \
 ```
 
 This fits the same loci independently in the two samples and saves the complete
-fits in `control/` and `test/`. Automatic K selection runs independently on both
-sides. `cluster_comparisons.tsv` is a long-form matrix of every supported cluster
+fits in `control/` and `test/`. With `--clusters auto`, each sample selects its cluster count independently. `cluster_comparisons.tsv` is a long-form matrix of every supported cluster
 pair, including the assigned read counts, number of triplets passing depth in
 both clusters and their median ED. The eligible triplets can vary by pair. With
 two clusters in A and three in B, there are six rows for that region. Swapping

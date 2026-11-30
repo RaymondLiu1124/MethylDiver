@@ -2,7 +2,7 @@ MethylDiver documentation
 =========================
 
 MethylDiver calculates methylation level, normalized pattern entropy, and
-Epiallele distance from long-read modBAMs. This guide describes version 3.0.0.
+Epiallele distance from long-read modBAMs. This guide describes version 3.0.1.
 
 Use ``stats`` for reusable per-sample counts, ``discover`` to compare samples,
 and ``cluster fit/apply/compare`` for individual read groups.

@@ -1,6 +1,7 @@
 """Run the v3 worked promoter and an independent 2-by-3 fit through the CLI."""
 import csv
 import gzip
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -78,8 +79,14 @@ class TestV3Workflow(unittest.TestCase):
 
     def test_independent_fits_and_swap(self):
         third = self.bam("C", [(self.one,10),(self.zero,10),("01"*16,10)])
+        self.cli("cluster","compare","--control",self.a,"--test",third,"--reference",self.ref,"--output","fixed")
+        for sample in ("control","test"):
+            model = json.loads((self.root/"fixed"/sample/"model.json").read_text())
+            self.assertEqual(model["clusters"], 2)
+            self.assertFalse((self.root/"fixed"/sample/"cluster_selection.tsv").exists())
+        self.assertEqual(len(self.table("fixed/cluster_comparisons.tsv")), 4)
         for a,b,dest in ((self.a,third,"ac"),(third,self.a,"ca")):
-            self.cli("cluster","compare","--control",a,"--test",b,"--reference",self.ref,"--output",dest)
+            self.cli("cluster","compare","--control",a,"--test",b,"--reference",self.ref,"--output",dest,"--clusters","auto")
         def matrix(path):
             return {(r["cluster_a"],r["cluster_b"]):float(r["median_ed"])
                     for r in self.table(path+"/cluster_comparisons.tsv")}

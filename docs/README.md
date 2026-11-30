@@ -1,6 +1,6 @@
 # MethylDiver documentation
 
-User documentation for **MethylDiver 3.0.0**, a tool for methylation level,
+User documentation for **MethylDiver 3.0.1**, a tool for methylation level,
 pattern entropy, and Epiallele distance from long-read modBAMs.
 
 [Software and quick start](https://github.com/RaymondLiu1124/MethylDiver) ·
